@@ -41,6 +41,57 @@ def count_crossings(
 
     return count
 
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Edited by Ammar K
+# Added two new functions to support thick-wall k-visibility.
+#
+# Why:
+#   Real walls have physical thickness (e.g. 10 cm). A ray crossing a thick
+#   wall hits TWO faces (entry and exit), not just one line.
+#
+#   _offset_segment  – converts a zero-width center-line segment into the two
+#                      real face segments, offset ±thickness/2 perpendicular
+#                      to the wall direction.
+#
+#   count_crossings_thick – uses _offset_segment to expand every wall into two
+#                           faces, then calls the existing count_crossings on
+#                           those faces.  Keeps the original function untouched.
+#
+# Shoot rays at spacing = thickness so that between the two faces of one wall
+# there is roughly one ray, making it possible to detect wall thickness from
+# the k-visibility signal later.
+# ─────────────────────────────────────────────────────────────────────────────
+import math
+
+
+def _offset_segment(seg, thickness):
+    (x1, y1), (x2, y2) = seg
+    dx, dy = x2 - x1, y2 - y1
+    length = math.hypot(dx, dy)
+    if length < 1e-12:
+        raise ValueError("Degenerate segment (zero length).")
+    # Unit normal perpendicular to the wall direction (rotate direction 90°)
+    nx, ny = -dy / length, dx / length
+    half_t = thickness / 2.0
+    face1 = ((x1 + nx * half_t, y1 + ny * half_t), (x2 + nx * half_t, y2 + ny * half_t))
+    face2 = ((x1 - nx * half_t, y1 - ny * half_t), (x2 - nx * half_t, y2 - ny * half_t))
+    return face1, face2
+
+
+def count_crossings_thick(ray, segments, thickness=0.1, **kwargs):
+    face_segments = []
+    for seg in segments:
+        f1, f2 = _offset_segment(seg, thickness)
+        face_segments.append(f1)
+        face_segments.append(f2)
+    return count_crossings(ray, face_segments, **kwargs)
+
+
+# Finished edit – Ammar K
+# ─────────────────────────────────────────────────────────────────────────────
+
+
 if __name__ == "__main__":
     # myseg = ((0,0), (0,10))
     # segs = [((0,1), (6,6)),((0,2), (-6,-6)),((5,5), (6,6))]

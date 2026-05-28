@@ -100,8 +100,7 @@ class ThickBuilding(AnyBuilding):
         """
         Same as AnyBuilding.add_random_segments but enforces that walls are
         at least `self.thickness` apart instead of the hardcoded 1-meter gap.
-
-        This satisfies condition 5: no two wall features closer than t.
+        no two wall features closer than t.
         """
         while len(self.segments) < num_of_segments:
             p1, p2 = random.sample(points, k=2)

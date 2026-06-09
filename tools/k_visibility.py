@@ -41,6 +41,75 @@ def count_crossings(
 
     return count
 
+# AmmarK made this change: added two functions below for thick-wall k-visibility support.
+# expand_to_face_segments converts zero-width centerline walls into their two physical
+# face segments (one on each side of the centerline).  count_crossings_thick then
+# uses these face segments so that a ray crossing a thick wall registers TWO crossings
+# (one per face) instead of one — matching what a real WiFi/radar signal would measure.
+#
+# Ray-spacing recommendation: set dist_between_rays = wall_thickness in the
+# reconstruction algorithm.  This guarantees that at least one ray falls between
+# every pair of parallel faces, so no face is skipped.  Using a smaller spacing
+# (e.g. wall_thickness / 2) gives more precision at the cost of more rays.
+
+def expand_to_face_segments(centerline_segments, wall_thickness):
+    """
+    Expand a list of zero-width centerline segments into their physical face segments.
+
+    Each horizontal wall (same y) produces:
+        bottom face: y - wall_thickness/2
+        top    face: y + wall_thickness/2
+
+    Each vertical wall (same x) produces:
+        left  face: x - wall_thickness/2
+        right face: x + wall_thickness/2
+
+    Non-axis-aligned segments are passed through unchanged (not used in StraitBuilding).
+
+    centerline_segments: iterable of ((x1,y1),(x2,y2))
+    wall_thickness:      physical thickness of every wall (same unit as coordinates)
+    returns:             flat list of face segments — always 2× len(centerline_segments)
+                         for axis-aligned walls
+    """
+    t = wall_thickness / 2
+    face_segments = []
+    for seg in centerline_segments:
+        (x1, y1), (x2, y2) = seg
+        if abs(y1 - y2) < 1e-9:
+            # horizontal wall
+            face_segments.append([(x1, y1 - t), (x2, y2 - t)])
+            face_segments.append([(x1, y1 + t), (x2, y2 + t)])
+        elif abs(x1 - x2) < 1e-9:
+            # vertical wall
+            face_segments.append([(x1 - t, y1), (x2 - t, y2)])
+            face_segments.append([(x1 + t, y1), (x2 + t, y2)])
+        else:
+            # non-axis-aligned: no expansion (kept as-is)
+            face_segments.append([(x1, y1), (x2, y2)])
+    return face_segments
+
+
+def count_crossings_thick(
+    seg, centerline_segments, wall_thickness,
+    include_endpoints=True,
+    include_colinear=True
+):
+    """
+    Count ray crossings for thick walls.
+
+    Expands centerline walls to their face segments first, then delegates to
+    count_crossings.  A ray crossing a thick wall will register a count of 2
+    (one per face) rather than 1.
+
+    seg:                  the ray: ((x1,y1),(x2,y2))
+    centerline_segments:  zero-width centerline walls
+    wall_thickness:       physical thickness of every wall
+    returns:              int (same semantics as count_crossings; -1 means colinear overlap)
+    """
+    face_segs = expand_to_face_segments(centerline_segments, wall_thickness)
+    return count_crossings(seg, face_segs, include_endpoints, include_colinear)
+
+
 if __name__ == "__main__":
     # myseg = ((0,0), (0,10))
     # segs = [((0,1), (6,6)),((0,2), (-6,-6)),((5,5), (6,6))]

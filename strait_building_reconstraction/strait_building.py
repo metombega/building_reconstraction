@@ -96,6 +96,8 @@ class StraitBuilding():
 
     def seg_legal_check(self, new_segment):
         # check if segment is not too close to another segment, or overlaps
+        # AmmarK: for thick-wall buildings also needing a critical-pair check,
+        # use ThickStraitBuilding (thick_strait_building.py) which overrides this method.
         for seg in self.segments:
             if ((point_to_line_dist(seg[0], new_segment) < self.min_wall_length
                 and point_to_line_dist(seg[0], new_segment) != 0)

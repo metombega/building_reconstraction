@@ -6,6 +6,8 @@ def present_segments(
     colors: Optional[List[str]] = None,
     points_lists: Optional[List[List[Tuple[float, float]]]] = None,
     points_colors: Optional[List[str]] = None,
+    polygon_lists: Optional[List[List[List[Tuple[float, float]]]]] = None,
+    polygon_colors: Optional[List[str]] = None,
     title: str = "Segment Visualization",
     canvas_size: Tuple[int, int] = (800, 600),
     margin: int = 50,
@@ -33,14 +35,23 @@ def present_segments(
               matching entry from `points_colors` when provided.
     points_colors: Optional list of colors for each points list. If not
                provided, defaults will be used.
+    polygon_lists: Optional list of lists of filled polygons to draw on the
+               same canvas (e.g. wall footprints). Each polygon is either a
+               plain list of (x, y) coordinates (exterior ring only), or a
+               dict {'exterior': [...], 'holes': [[...], ...]} when it has
+               holes that must be punched out (e.g. a closed loop of walls
+               with empty space inside). Only supported in single-canvas
+               mode (side_by_side=False).
+    polygon_colors: Optional list of fill colors for each polygon list. If
+                not provided, defaults will be used.
         title: Window title
         canvas_size: (width, height) of the canvas
         margin: Margin around the drawing area
         line_width: Width of the drawn lines
     """
     
-    if not segment_lists:
-        print("No segment lists provided")
+    if not segment_lists and not polygon_lists:
+        print("No segment lists or polygon lists provided")
         return
     
     # Default colors if not provided (for segments)
@@ -66,8 +77,19 @@ def present_segments(
     elif len(points_colors) < len(points_lists):
         default_point_colors = ['black', 'red', 'blue', 'green', 'purple', 'orange']
         points_colors.extend(default_point_colors[:(len(points_lists) - len(points_colors))])
-    
-    # Collect all points to determine bounds (include segment endpoints and point lists)
+
+    # Prepare polygon colors and default polygon_lists
+    if polygon_lists is None:
+        polygon_lists = []
+
+    if polygon_colors is None:
+        default_polygon_colors = ['#444444', '#888888', '#a0522d', '#6b8e23']
+        polygon_colors = default_polygon_colors[:len(polygon_lists)]
+    elif len(polygon_colors) < len(polygon_lists):
+        default_polygon_colors = ['#444444', '#888888', '#a0522d', '#6b8e23']
+        polygon_colors.extend(default_polygon_colors[:(len(polygon_lists) - len(polygon_colors))])
+
+    # Collect all points to determine bounds (include segment endpoints, point lists and polygon rings)
     all_points = []
     for segment_list in segment_lists:
         for segment in segment_list:
@@ -77,7 +99,13 @@ def present_segments(
     for pts in points_lists:
         for (x, y) in pts:
             all_points.append((x, y))
-    
+
+    for polygon_list in polygon_lists:
+        for polygon in polygon_list:
+            exterior = polygon['exterior'] if isinstance(polygon, dict) else polygon
+            for (x, y) in exterior:
+                all_points.append((x, y))
+
     if not all_points:
         print("No segments to display")
         return
@@ -254,6 +282,34 @@ def present_segments(
         canvas = tk.Canvas(root, width=canvas_size[0], height=canvas_size[1], bg='white')
         canvas.pack(pady=10)
 
+        # Draw filled polygons first so segments/points render on top of them
+        total_polygons = 0
+        for polygon_list, color in zip(polygon_lists, polygon_colors):
+            for polygon in polygon_list:
+                if isinstance(polygon, dict):
+                    exterior = polygon.get('exterior', [])
+                    holes = polygon.get('holes', [])
+                else:
+                    exterior = polygon
+                    holes = []
+
+                canvas_coords = []
+                for (x, y) in exterior:
+                    cx, cy = transform_point(x, y)
+                    canvas_coords.extend([cx, cy])
+                if len(canvas_coords) >= 6:
+                    canvas.create_polygon(canvas_coords, fill=color, outline=color)
+                    total_polygons += 1
+
+                # punch out holes by painting them back over with the canvas background
+                for hole in holes:
+                    hole_coords = []
+                    for (x, y) in hole:
+                        cx, cy = transform_point(x, y)
+                        hole_coords.extend([cx, cy])
+                    if len(hole_coords) >= 6:
+                        canvas.create_polygon(hole_coords, fill='white', outline='white')
+
         # Draw segments
         for i, (segment_list, color) in enumerate(zip(segment_lists, colors)):
             list_segment_count = 0
@@ -306,17 +362,30 @@ def present_segments(
         color_canvas = tk.Canvas(legend_item, width=20, height=10, bg=color)
         color_canvas.pack(side=tk.LEFT, padx=(0, 5))
         tk.Label(legend_item, text=f"Points {i+1}: {len(pts)} points").pack(side=tk.LEFT)
-    
+
+    # Add polygon lists to legend (if any)
+    for i, polygon_list in enumerate(polygon_lists):
+        legend_item = tk.Frame(legend_frame)
+        legend_item.pack(anchor='w')
+
+        color = polygon_colors[i] if i < len(polygon_colors) else '#444444'
+        color_canvas = tk.Canvas(legend_item, width=20, height=10, bg=color)
+        color_canvas.pack(side=tk.LEFT, padx=(0, 5))
+        tk.Label(legend_item, text=f"Walls {i+1}: {len(polygon_list)} polygons").pack(side=tk.LEFT)
+
     # Statistics
     stats_frame = tk.Frame(info_frame)
     stats_frame.pack(side=tk.RIGHT, padx=20)
-    
+
     tk.Label(stats_frame, text="Statistics:", font=("Arial", 12, "bold")).pack()
     tk.Label(stats_frame, text=f"Total segment lists: {len(segment_lists)}").pack(anchor='w')
     tk.Label(stats_frame, text=f"Total segments: {total_segments}").pack(anchor='w')
     total_points = sum(len(pts) for pts in points_lists)
     tk.Label(stats_frame, text=f"Total points lists: {len(points_lists)}").pack(anchor='w')
     tk.Label(stats_frame, text=f"Total points: {total_points}").pack(anchor='w')
+    if polygon_lists:
+        total_polygon_count = sum(len(polygon_list) for polygon_list in polygon_lists)
+        tk.Label(stats_frame, text=f"Total wall polygons: {total_polygon_count}").pack(anchor='w')
     tk.Label(stats_frame, text=f"Bounds: ({min_x:.1f}, {min_y:.1f}) to ({max_x:.1f}, {max_y:.1f})").pack(anchor='w')
     
     # Close button

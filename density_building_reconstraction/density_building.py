@@ -24,7 +24,7 @@ class DensityBuilding(StraitBuilding):
     """
 
     def __init__(self, width, height, min_wall_length=1, wall_width=0.1, segments: list = None):
-        super().__init__(width, height, min_wall_length, segments)
+        super().__init__(width, height, min_wall_length, segments, axis_gap_tol=wall_width)
         self.wall_width = wall_width
         self.wall_rectangles = []
 
@@ -143,8 +143,8 @@ class DensityBuilding(StraitBuilding):
 
 
 if __name__ == '__main__':
-    building = DensityBuilding(8, 10)
-    building.create_random_building(4)
+    building = DensityBuilding(9, 9)
+    building.create_random_building(15)
     present_segments(
         [],
         polygon_lists=[building.wall_rectangle_rings()],

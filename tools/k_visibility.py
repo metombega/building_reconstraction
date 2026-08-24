@@ -1,5 +1,31 @@
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Polygon
 from shapely.strtree import STRtree
+
+def ray_material_density(ray, wall_polygons):
+    """
+    Total length of `ray` that passes through wall material (e.g. a
+    DensityBuilding's wall_rectangles). A ray crossing a wall of thickness w
+    at an angle theta to the wall's face travels w / sin(theta) through it,
+    so a 45 degree crossing of a 0.1-wide wall adds sqrt(0.02).
+
+    ray: ((x1,y1),(x2,y2))
+    wall_polygons: iterable of shapely Polygon, or of point-list rings
+    returns: float
+    """
+    target = LineString(ray)
+    polys = [p if isinstance(p, Polygon) else Polygon(p) for p in wall_polygons]
+    if not polys:
+        return 0.0
+
+    tree = STRtree(polys)
+    candidate_indices = tree.query(target)
+
+    total = 0.0
+    for idx in candidate_indices:
+        inter = target.intersection(polys[idx])
+        if not inter.is_empty:
+            total += inter.length
+    return total
 
 def count_crossings(
     seg, segments,

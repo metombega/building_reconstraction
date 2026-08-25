@@ -121,20 +121,21 @@ class StraitBuilding():
     def has_axis_gap_violation(self, new_segment):
         # Reject a new segment that lands within axis_gap_tol of another
         # segment on the x axis or the y axis.
-        if new_segment[0][0] == new_segment[1][0]: # vertical segment
-            for seg in self.vertical_segments:
-                if (abs(seg[0][1] - new_segment[1][1]) < self.axis_gap_tol 
-                    and abs(seg[0][1] - new_segment[1][1]) > 0
-                    or abs(seg[1][1] - new_segment[0][1]) < self.axis_gap_tol
-                    and abs(seg[1][1] - new_segment[0][1]) > 0):
-                    return True
-        else: # horizontal segment
-            for seg in self.horizontal_segments:
-                if (abs(seg[0][0] - new_segment[1][0]) < self.axis_gap_tol
-                    and abs(seg[0][0] - new_segment[1][0]) > 0
-                    or abs(seg[1][0] - new_segment[0][0]) < self.axis_gap_tol
-                    and abs(seg[1][0] - new_segment[0][0]) > 0):
-                    return True
+        new_xs = [new_segment[0][0],new_segment[1][0]]
+        new_ys = [new_segment[0][1],new_segment[1][1]]
+        for seg in self.segments:
+            xs = [seg[0][0], seg[1][0]]
+            ys = [seg[0][1], seg[1][1]]
+            for x in xs:
+                for new_x in new_xs:
+                    diff = abs(new_x - x)
+                    if diff < self.axis_gap_tol and diff > 0:
+                        return True 
+            for y in ys:
+                for new_y in new_ys:
+                    diff = abs(new_y - y)
+                    if diff < self.axis_gap_tol and diff > 0:
+                        return True
         return False
 
     @staticmethod

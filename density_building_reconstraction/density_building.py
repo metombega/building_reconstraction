@@ -143,8 +143,8 @@ class DensityBuilding(StraitBuilding):
 
 
 if __name__ == '__main__':
-    building = DensityBuilding(9, 9)
-    building.create_random_building(15)
+    building = DensityBuilding(5, 5)
+    building.create_random_building(14)
     present_segments(
         [],
         polygon_lists=[building.wall_rectangle_rings()],

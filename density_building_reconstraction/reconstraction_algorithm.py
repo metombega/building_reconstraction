@@ -92,11 +92,11 @@ def find_grid(building, horizontal_rays, vertical_rays, present=False):
 
 
 if __name__ == '__main__':
-    width, height = 9, 9
+    width, height = 5, 5
     wall_width = 0.1
 
     building = DensityBuilding(width, height, wall_width=wall_width)
-    building.create_random_building(12)
+    building.create_random_building(10)
 
     horizontal_rays, vertical_rays = create_axis_align_rays(width, height, wall_width)
 

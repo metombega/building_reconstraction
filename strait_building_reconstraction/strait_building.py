@@ -120,24 +120,21 @@ class StraitBuilding():
 
     def has_axis_gap_violation(self, new_segment):
         # Reject a new segment that lands within axis_gap_tol of another
-        # segment on the x axis or the y axis without actually connecting to
-        # it. Two segments that are unconnected but nearly aligned would
-        # otherwise thicken into walls with a sliver gap or a near-overlap
-        # instead of a clean joint or a clean separation.
-        #
-        # Segments that DO connect (share a point, or one's endpoint lies on
-        # the other's body, e.g. a T-junction) are skipped entirely: once two
-        # collinear segments join, their far endpoints naturally share the
-        # same x (or y) too, and that's just the resulting straight wall, not
-        # a near-miss.
-        for seg in self.segments:
-            if self._segments_touch(new_segment, seg):
-                continue
-            for new_point in new_segment:
-                for other_point in seg:
-                    if (abs(new_point[0] - other_point[0]) < self.axis_gap_tol
-                        or abs(new_point[1] - other_point[1]) < self.axis_gap_tol):
-                        return True
+        # segment on the x axis or the y axis.
+        if new_segment[0][0] == new_segment[1][0]: # vertical segment
+            for seg in self.vertical_segments:
+                if (abs(seg[0][1] - new_segment[1][1]) < self.axis_gap_tol 
+                    and abs(seg[0][1] - new_segment[1][1]) > 0
+                    or abs(seg[1][1] - new_segment[0][1]) < self.axis_gap_tol
+                    and abs(seg[1][1] - new_segment[0][1]) > 0):
+                    return True
+        else: # horizontal segment
+            for seg in self.horizontal_segments:
+                if (abs(seg[0][0] - new_segment[1][0]) < self.axis_gap_tol
+                    and abs(seg[0][0] - new_segment[1][0]) > 0
+                    or abs(seg[1][0] - new_segment[0][0]) < self.axis_gap_tol
+                    and abs(seg[1][0] - new_segment[0][0]) > 0):
+                    return True
         return False
 
     @staticmethod

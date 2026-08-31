@@ -159,4 +159,4 @@ if __name__ == "__main__":
     # ]
     # a = count_crossings(seg=inray1,segments=segs,include_endpoints=True, include_colinear=True)
     # print(a)
-    find_k_visibility(1.09, 4, 4, 0.2, 0.1)
+    find_k_visibility(1.09, 4, 4, 5, 0.1)

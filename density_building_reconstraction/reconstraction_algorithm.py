@@ -4,7 +4,7 @@ if workspace_root not in sys.path:
     sys.path.insert(0, workspace_root)
 
 from density_building_reconstraction.density_building import DensityBuilding
-from tools.k_visibility import ray_material_density, ray_cross_seg
+from tools.k_visibility import ray_material_density, ray_cross_seg, find_k_visibility
 from tools.segment_presentation import present_segments
 
 
@@ -93,9 +93,17 @@ def find_grid(building, horizontal_rays, vertical_rays, present=False):
 def create_diagonal_rays(building, present=False):
     # TODO: make it a function of n,d,t. think more about this 0.5
     dist_between_rays = 0.5/(building.height+1)
+    # extend each ray one unit past the building on both ends, keeping its angle:
+    # it originally ran y=0..building.height, now y=-1..building.height+1
     left_angle_rays = []
     for i in range(2*((building.width + 1)*(building.height+1)) + 1):
-        left_angle_rays.append(((i*dist_between_rays - dist_between_rays, 0), (i*dist_between_rays + dist_between_rays - 1, building.height)))
+        x_bottom = i*dist_between_rays - dist_between_rays
+        x_top = i*dist_between_rays + dist_between_rays - 1
+        dx_per_y = (x_top - x_bottom) / building.height
+        left_angle_rays.append((
+            (x_bottom - dx_per_y, -1),
+            (x_top + dx_per_y, building.height + 1),
+        ))
     if present:
         present_segments(
             [left_angle_rays],
@@ -185,7 +193,7 @@ def filter_rays(building, left_angle_rays, ver_possible_seg, present=False):
         )
     return left_angle_rays_filtered
 
-def find_segments(building, filtered_rays, horizontal_grid, vertical_grid, present=False):
+def find_segments(building, filtered_rays, ver_possible_seg, hor_possible_seg, present=False):
     """Decide which possible segments actually carry a wall.
 
     Step 1 - measure the wall material each filtered ray passes through.
@@ -193,16 +201,31 @@ def find_segments(building, filtered_rays, horizontal_grid, vertical_grid, prese
     segment. If that segment carries a wall the ray tunnels through it and
     picks up roughly ``wall_width / sin(theta)`` of material; if the
     segment is empty the ray picks up (almost) nothing.
+
+    Step 2 - turn each density into a k-visibility count: the number of
+    horizontal and vertical grid lines the ray must have crossed to
+    accumulate that much material (see ``find_k_visibility``).
     """
     ray_densities = [ray_material_density(ray, building.wall_rectangles)
                      for ray in filtered_rays]
 
-    # for density in ray_densities:
-    #     ray_k_visibility_hor, ray_k_visibility_ver = find_k_visibility(density)
+    # grid line coordinates recovered from the possible-segment endpoints
+    grid_xs = sorted({seg[0][0] for seg in ver_possible_seg})
+    grid_ys = sorted({seg[0][1] for seg in hor_possible_seg})
+    max_horizontal_lines = len(grid_ys)
+    max_vertical_lines = len(grid_xs)
 
-    
+    k_visibilities = []
     for ray, density in zip(filtered_rays, ray_densities):
-        print(f"ray {ray} -> density {density:.4f}")
+        (x1, y1), (x2, y2) = ray
+        tan_alpha = abs((y2 - y1) / (x2 - x1))
+        k_visibilities.append(find_k_visibility(
+            density, max_horizontal_lines, max_vertical_lines,
+            tan_alpha, building.wall_width,
+        ))
+
+    for ray, density, kv in zip(filtered_rays, ray_densities, k_visibilities):
+        print(f"density {density:.4f} -> k-visibility (h={kv[0]}, v={kv[1]})")
 
     if present:
         present_segments(
@@ -213,7 +236,7 @@ def find_segments(building, filtered_rays, horizontal_grid, vertical_grid, prese
             title="Density Building - Filtered Ray Densities",
         )
 
-    return ray_densities
+    return k_visibilities
 
 if __name__ == '__main__':
     width, height = 5, 5

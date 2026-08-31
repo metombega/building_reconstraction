@@ -4,7 +4,7 @@ if workspace_root not in sys.path:
     sys.path.insert(0, workspace_root)
 
 from density_building_reconstraction.density_building import DensityBuilding
-from tools.k_visibility import ray_material_density
+from tools.k_visibility import ray_material_density, ray_cross_seg
 from tools.segment_presentation import present_segments
 
 
@@ -90,6 +90,101 @@ def find_grid(building, horizontal_rays, vertical_rays, present=False):
 
     return horizontal_grid, vertical_grid
 
+def create_diagonal_rays(building, present=False):
+    # TODO: make it a function of n,d,t. think more about this 0.5
+    dist_between_rays = 0.5/(building.height+1)
+    left_angle_rays = []
+    for i in range(2*((building.width + 1)*(building.height+1)) + 1):
+        left_angle_rays.append(((i*dist_between_rays - dist_between_rays, 0), (i*dist_between_rays + dist_between_rays - 1, building.height)))
+    if present:
+        present_segments(
+            [left_angle_rays],
+            colors=['black'],
+            polygon_lists=[building.wall_rectangle_rings()],
+            polygon_colors=['red'],
+            title="Density Building - Reconstructed Grid",
+        )
+    return left_angle_rays
+
+def find_possible_segments(building, horizontal_grid, vertical_grid, tol=1e-6, present=False):
+    """Enumerate every unit grid segment implied by the reconstructed lines.
+
+    The vertical grid lines (x values in `vertical_grid`) and horizontal
+    grid lines (y values in `horizontal_grid`), together with the
+    building's outer frame, partition the plane into a grid of cells. Each
+    edge of that grid - a piece of one grid line running between two
+    consecutive perpendicular grid lines - is a "possible segment": a
+    place a wall might sit.
+
+    Returns `(vertical_segments, horizontal_segments)`. A vertical segment
+    has a fixed x and spans two consecutive horizontal lines; a horizontal
+    segment has a fixed y and spans two consecutive vertical lines. For a
+    unit 2x2 grid the vertical segments are
+    [((0, 0), (0, 1)), ((0, 1), (0, 2)),
+     ((1, 0), (1, 1)), ((1, 1), (1, 2)),
+     ((2, 0), (2, 1)), ((2, 1), (2, 2))].
+    """
+    def merged(values, lo, hi):
+        deduped = []
+        for v in sorted([lo, hi] + list(values)):
+            if not deduped or abs(v - deduped[-1]) > tol:
+                deduped.append(v)
+        return deduped
+
+    xs = merged(vertical_grid, 0, building.width)
+    ys = merged(horizontal_grid, 0, building.height)
+
+    vertical_segments = [((x, y0), (x, y1))
+                         for x in xs
+                         for y0, y1 in zip(ys, ys[1:])]
+    horizontal_segments = [((x0, y), (x1, y))
+                           for y in ys
+                           for x0, x1 in zip(xs, xs[1:])]
+
+    if present:
+        present_segments(
+            [[list(seg) for seg in vertical_segments],
+             [list(seg) for seg in horizontal_segments]],
+            colors=['green', 'blue'],
+            polygon_lists=[building.wall_rectangle_rings()],
+            polygon_colors=['red'],
+            title="Density Building - Possible Segments",
+        )
+
+    return vertical_segments, horizontal_segments
+
+def filter_rays(building, left_angle_rays, horizontal_grid, vertical_grid, present=False):
+    """For each possible vertical segment, pick the diagonal ray that
+    crosses it closest to its midpoint (t = 0.5 along the segment).
+
+    Segments whose interior no ray crosses are skipped. Returns the list of
+    selected rays, one per matched segment.
+    """
+    ver_possible_seg, hor_possible_seg = find_possible_segments(building, horizontal_grid, vertical_grid)
+
+    left_angle_rays_filtered = []
+    for seg in ver_possible_seg:
+        best_ray = None
+        best_err = None
+        for ray in left_angle_rays:
+            cross_location = ray_cross_seg(ray, seg)
+            if cross_location <= 0.0:
+                continue  # 0.0 means no interior crossing
+            err = abs(cross_location - 0.5)
+            if best_err is None or err < best_err:
+                best_err, best_ray = err, ray
+        if best_ray is not None:
+            left_angle_rays_filtered.append(best_ray)
+
+    if present:
+        present_segments(
+            [left_angle_rays_filtered, [list(seg) for seg in ver_possible_seg]],
+            colors=['black', 'green'],
+            polygon_lists=[building.wall_rectangle_rings()],
+            polygon_colors=['red'],
+            title="Density Building - Filtered Rays",
+        )
+    return left_angle_rays_filtered
 
 if __name__ == '__main__':
     width, height = 5, 5
@@ -111,3 +206,7 @@ if __name__ == '__main__':
     horizontal_grid, vertical_grid = find_grid(building, horizontal_rays, vertical_rays, present=True)
     print(f"horizontal grid lines: {horizontal_grid}")
     print(f"vertical grid lines: {vertical_grid}")
+
+    left_angle_rays = create_diagonal_rays(building, present=True)
+    filtered_rays = filter_rays(building, left_angle_rays, horizontal_grid, vertical_grid, present=True)
+

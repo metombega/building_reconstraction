@@ -27,6 +27,34 @@ def ray_material_density(ray, wall_polygons):
             total += inter.length
     return total
 
+def ray_cross_seg(ray, seg, tol=1e-9):
+    """Where `ray` crosses `seg`, as a fraction along `seg`.
+
+    Both `ray` and `seg` are treated as finite segments ((x1,y1),(x2,y2)).
+    Returns a value in [0, 1] giving the crossing point's position along
+    `seg` (0 at seg[0], 1 at seg[1]) when the two segments intersect, and
+    0.0 when they don't intersect (or are parallel / degenerate).
+
+    Example: ray ((0,0),(4,4)) and seg ((1,0),(1,2)) meet at (1,1), the
+    midpoint of seg, so the result is 0.5.
+    """
+    (rx1, ry1), (rx2, ry2) = ray
+    (sx1, sy1), (sx2, sy2) = seg
+    rdx, rdy = rx2 - rx1, ry2 - ry1
+    sdx, sdy = sx2 - sx1, sy2 - sy1
+
+    denom = rdx * sdy - rdy * sdx
+    if abs(denom) < tol:
+        return 0.0  # parallel or zero-length
+
+    diffx, diffy = sx1 - rx1, sy1 - ry1
+    u = (diffx * sdy - diffy * sdx) / denom   # position along ray
+    t = (diffx * rdy - diffy * rdx) / denom   # position along seg
+
+    if -tol <= u <= 1 + tol and -tol <= t <= 1 + tol:
+        return min(1.0, max(0.0, t))
+    return 0.0
+
 def count_crossings(
     seg, segments,
     include_endpoints=True,   # count intersections that only touch at endpoints

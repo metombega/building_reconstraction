@@ -90,27 +90,58 @@ def find_grid(building, horizontal_rays, vertical_rays, present=False):
 
     return horizontal_grid, vertical_grid
 
-def create_diagonal_rays(building, present=False):
-    # TODO: make it a function of n,d,t. think more about this 0.5
-    dist_between_rays = 0.5/(building.height+1)
-    # extend each ray one unit past the building on both ends, keeping its angle:
-    # it originally ran y=0..building.height, now y=-1..building.height+1
-    left_angle_rays = []
-    for i in range(2*((building.width + 1)*(building.height+1)) + 1):
-        x_bottom = i*dist_between_rays - dist_between_rays
-        x_top = i*dist_between_rays + dist_between_rays - 1
-        dx_per_y = (x_top - x_bottom) / building.height
-        left_angle_rays.append((
-            (x_bottom - dx_per_y, -1),
-            (x_top + dx_per_y, building.height + 1),
-        ))
+def grid_lines(building, horizontal_grid, vertical_grid, tol=1e-6):
+    """Reconstructed grid lines merged with the outer frame, sorted.
+
+    Returns ``(xs, ys)`` - the x of every vertical line and the y of every
+    horizontal line, each list starting at 0 and ending at the building
+    width / height.
+    """
+    def merged(values, hi):
+        out = []
+        for v in sorted([0.0, hi] + list(values)):
+            if not out or abs(v - out[-1]) > tol:
+                out.append(v)
+        return out
+
+    return merged(vertical_grid, building.width), merged(horizontal_grid, building.height)
+
+
+def create_diagonal_rays(building, horizontal_grid, vertical_grid, present=False):
+    """One steep, left-leaning ray between every pair of consecutive grid crossroads.
+
+    All rays share the angle ``tan(alpha) = building.height + 0.5`` (steep,
+    and deliberately not an integer so the k-visibility split stays
+    unambiguous). Each ray is a line ``x = c - m*y`` with ``m = 1/tan(alpha)``;
+    ``c`` is its x-intercept at ``y = 0``. Every crossroads ``(x_a, y_b)``
+    sits on the line ``c = x_a + m*y_b``, so sorting those intercepts and
+    dropping one ray in each gap guarantees consecutive rays are separated
+    by exactly one crossroads - which is what ``find_segments`` relies on.
+    """
+    xs, ys = grid_lines(building, horizontal_grid, vertical_grid)
+
+    tan_alpha = building.height + 0.5
+    m = 1.0 / tan_alpha
+    y_lo, y_hi = ys[0] - 1.0, ys[-1] + 1.0
+
+    intercepts = sorted(x + m * y for x in xs for y in ys)
+    uniq = []
+    for c in intercepts:
+        if not uniq or c - uniq[-1] > 1e-9:
+            uniq.append(c)
+
+    ray_cs = ([uniq[0] - 0.5]
+              + [(a + b) / 2 for a, b in zip(uniq, uniq[1:])]
+              + [uniq[-1] + 0.5])
+    left_angle_rays = [((c - m * y_lo, y_lo), (c - m * y_hi, y_hi)) for c in ray_cs]
+
     if present:
         present_segments(
             [left_angle_rays],
             colors=['black'],
             polygon_lists=[building.wall_rectangle_rings()],
             polygon_colors=['red'],
-            title="Density Building - Reconstructed Grid",
+            title="Density Building - Diagonal Rays",
         )
     return left_angle_rays
 
@@ -193,50 +224,104 @@ def filter_rays(building, left_angle_rays, ver_possible_seg, present=False):
         )
     return left_angle_rays_filtered
 
-def find_segments(building, filtered_rays, ver_possible_seg, hor_possible_seg, present=False):
-    """Decide which possible segments actually carry a wall.
+def _ray_x_at(ray, y):
+    """x coordinate where `ray` is at height `y` (rays are never horizontal)."""
+    (x1, y1), (x2, y2) = ray
+    return x1 + (y - y1) * (x2 - x1) / (y2 - y1)
 
-    Step 1 - measure the wall material each filtered ray passes through.
-    Each filtered ray was aimed at the midpoint of one possible vertical
-    segment. If that segment carries a wall the ray tunnels through it and
-    picks up roughly ``wall_width / sin(theta)`` of material; if the
-    segment is empty the ray picks up (almost) nothing.
 
-    Step 2 - turn each density into a k-visibility count: the number of
-    horizontal and vertical grid lines the ray must have crossed to
-    accumulate that much material (see ``find_k_visibility``).
+def ray_k_visibilities(building, diagonal_rays, xs, ys):
+    """k-visibility ``(h, v)`` of every diagonal ray, in sweep order.
+
+    ``h``/``v`` are how many horizontal / vertical grid lines the ray's
+    accumulated wall material implies it crossed (see ``find_k_visibility``);
+    ``xs``/``ys`` are the reconstructed grid lines and only bound the search.
     """
-    ray_densities = [ray_material_density(ray, building.wall_rectangles)
-                     for ray in filtered_rays]
-
-    # grid line coordinates recovered from the possible-segment endpoints
-    grid_xs = sorted({seg[0][0] for seg in ver_possible_seg})
-    grid_ys = sorted({seg[0][1] for seg in hor_possible_seg})
-    max_horizontal_lines = len(grid_ys)
-    max_vertical_lines = len(grid_xs)
-
+    max_horizontal_lines, max_vertical_lines = len(ys), len(xs)
     k_visibilities = []
-    for ray, density in zip(filtered_rays, ray_densities):
+    for ray in diagonal_rays:
         (x1, y1), (x2, y2) = ray
         tan_alpha = abs((y2 - y1) / (x2 - x1))
+        density = ray_material_density(ray, building.wall_rectangles)
         k_visibilities.append(find_k_visibility(
             density, max_horizontal_lines, max_vertical_lines,
             tan_alpha, building.wall_width,
         ))
+    return k_visibilities
 
-    for ray, density, kv in zip(filtered_rays, ray_densities, k_visibilities):
-        print(f"density {density:.4f} -> k-visibility (h={kv[0]}, v={kv[1]})")
+
+def find_segments(building, diagonal_rays, ver_possible_seg, hor_possible_seg, present=False):
+    """Reconstruct which possible segments carry a wall, from the ray sweep alone.
+
+    Every diagonal ray has the same steep, left-leaning angle and
+    ``create_diagonal_rays`` drops exactly one between each pair of
+    crossroads (ordered by where the ray line meets ``y = 0``), so the two
+    consecutive rays straddling a crossroads differ by exactly that one
+    crossroads. Sweeping the ray rightwards past a crossroads ``p`` changes
+    its k-visibility by a fixed amount::
+
+        dv = [wall just above p] - [wall just below p]
+        dh = [wall just right of p] - [wall just left of p]
+
+    A running sum of ``dv`` up a column therefore turns into that column's
+    vertical wall segments, and a running sum of ``dh`` along a row turns
+    into that row's horizontal wall segments (same idea as
+    ``grid_search_algorithm.find_segments``, but the split k-visibility
+    removes the need for a second ray angle).
+    """
+    xs = sorted({seg[0][0] for seg in ver_possible_seg})
+    ys = sorted({seg[0][1] for seg in hor_possible_seg})
+
+    k_visibilities = ray_k_visibilities(building, diagonal_rays, xs, ys)
+
+    def crossroads_delta(gx, gy):
+        """(dh, dv) read from the two consecutive rays straddling (gx, gy)."""
+        hi = next((i for i, ray in enumerate(diagonal_rays)
+                   if _ray_x_at(ray, gy) >= gx), None)
+        if hi is None or hi == 0:
+            return 0, 0  # crossroads outside the swept range
+        lo = hi - 1
+        return (k_visibilities[hi][0] - k_visibilities[lo][0],
+                k_visibilities[hi][1] - k_visibilities[lo][1])
+
+    # vertical walls: integrate dv up each column
+    vertical_walls = []
+    for x in xs:
+        running = 0
+        for k in range(len(ys) - 1):
+            running += crossroads_delta(x, ys[k])[1]
+            if running >= 1:
+                vertical_walls.append(((x, ys[k]), (x, ys[k + 1])))
+        running += crossroads_delta(x, ys[-1])[1]
+        if running != 0:
+            print(f"warning: vertical sweep for x={x:.2f} left a wall open (sum={running})")
+
+    # horizontal walls: integrate dh along each row
+    horizontal_walls = []
+    for y in ys:
+        running = 0
+        for k in range(len(xs) - 1):
+            running += crossroads_delta(xs[k], y)[0]
+            if running >= 1:
+                horizontal_walls.append(((xs[k], y), (xs[k + 1], y)))
+        running += crossroads_delta(xs[-1], y)[0]
+        if running != 0:
+            print(f"warning: horizontal sweep for y={y:.2f} left a wall open (sum={running})")
+
+    reconstructed = vertical_walls + horizontal_walls
+    print(f"reconstructed {len(vertical_walls)} vertical + {len(horizontal_walls)} "
+          f"horizontal wall segments")
 
     if present:
         present_segments(
-            [filtered_rays],
+            [[list(seg) for seg in reconstructed]],
             colors=['black'],
             polygon_lists=[building.wall_rectangle_rings()],
             polygon_colors=['red'],
-            title="Density Building - Filtered Ray Densities",
+            title="Density Building - Reconstructed Segments",
         )
 
-    return k_visibilities
+    return reconstructed
 
 if __name__ == '__main__':
     width, height = 5, 5
@@ -260,6 +345,6 @@ if __name__ == '__main__':
     print(f"vertical grid lines: {vertical_grid}")
     ver_possible_seg, hor_possible_seg = find_possible_segments(building, horizontal_grid, vertical_grid)
 
-    left_angle_rays = create_diagonal_rays(building, present=True)
-    filtered_rays = filter_rays(building, left_angle_rays, ver_possible_seg, present=True)
-    find_segments(building, filtered_rays, ver_possible_seg, hor_possible_seg, present=True)
+    left_angle_rays = create_diagonal_rays(building, horizontal_grid, vertical_grid, present=True)
+    reconstructed = find_segments(building, left_angle_rays, ver_possible_seg, hor_possible_seg, present=True)
+    print(f"reconstructed segments: {reconstructed}")

@@ -153,14 +153,13 @@ def find_possible_segments(building, horizontal_grid, vertical_grid, tol=1e-6, p
 
     return vertical_segments, horizontal_segments
 
-def filter_rays(building, left_angle_rays, horizontal_grid, vertical_grid, present=False):
+def filter_rays(building, left_angle_rays, ver_possible_seg, present=False):
     """For each possible vertical segment, pick the diagonal ray that
     crosses it closest to its midpoint (t = 0.5 along the segment).
 
     Segments whose interior no ray crosses are skipped. Returns the list of
     selected rays, one per matched segment.
     """
-    ver_possible_seg, hor_possible_seg = find_possible_segments(building, horizontal_grid, vertical_grid)
 
     left_angle_rays_filtered = []
     for seg in ver_possible_seg:
@@ -186,6 +185,36 @@ def filter_rays(building, left_angle_rays, horizontal_grid, vertical_grid, prese
         )
     return left_angle_rays_filtered
 
+def find_segments(building, filtered_rays, horizontal_grid, vertical_grid, present=False):
+    """Decide which possible segments actually carry a wall.
+
+    Step 1 - measure the wall material each filtered ray passes through.
+    Each filtered ray was aimed at the midpoint of one possible vertical
+    segment. If that segment carries a wall the ray tunnels through it and
+    picks up roughly ``wall_width / sin(theta)`` of material; if the
+    segment is empty the ray picks up (almost) nothing.
+    """
+    ray_densities = [ray_material_density(ray, building.wall_rectangles)
+                     for ray in filtered_rays]
+
+    # for density in ray_densities:
+    #     ray_k_visibility_hor, ray_k_visibility_ver = find_k_visibility(density)
+
+    
+    for ray, density in zip(filtered_rays, ray_densities):
+        print(f"ray {ray} -> density {density:.4f}")
+
+    if present:
+        present_segments(
+            [filtered_rays],
+            colors=['black'],
+            polygon_lists=[building.wall_rectangle_rings()],
+            polygon_colors=['red'],
+            title="Density Building - Filtered Ray Densities",
+        )
+
+    return ray_densities
+
 if __name__ == '__main__':
     width, height = 5, 5
     wall_width = 0.1
@@ -206,7 +235,8 @@ if __name__ == '__main__':
     horizontal_grid, vertical_grid = find_grid(building, horizontal_rays, vertical_rays, present=True)
     print(f"horizontal grid lines: {horizontal_grid}")
     print(f"vertical grid lines: {vertical_grid}")
+    ver_possible_seg, hor_possible_seg = find_possible_segments(building, horizontal_grid, vertical_grid)
 
     left_angle_rays = create_diagonal_rays(building, present=True)
-    filtered_rays = filter_rays(building, left_angle_rays, horizontal_grid, vertical_grid, present=True)
-
+    filtered_rays = filter_rays(building, left_angle_rays, ver_possible_seg, present=True)
+    find_segments(building, filtered_rays, ver_possible_seg, hor_possible_seg, present=True)

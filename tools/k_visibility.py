@@ -1,9 +1,10 @@
 import math
+import random
 
 from shapely.geometry import LineString, Polygon
 from shapely.strtree import STRtree
 
-def ray_material_density(ray, wall_polygons):
+def ray_material_density(ray, wall_polygons, error_percentage=0.0):
     """
     Total length of `ray` that passes through wall material (e.g. a
     DensityBuilding's wall_rectangles). A ray crossing a wall of thickness w
@@ -12,6 +13,9 @@ def ray_material_density(ray, wall_polygons):
 
     ray: ((x1,y1),(x2,y2))
     wall_polygons: iterable of shapely Polygon, or of point-list rings
+    error_percentage: if > 0, the exact total is scaled by a uniformly
+        random factor in [1 - p, 1 + p] with p = error_percentage / 100
+        (e.g. 5 turns an exact 1.0 into a value between 0.95 and 1.05)
     returns: float
     """
     target = LineString(ray)
@@ -27,6 +31,10 @@ def ray_material_density(ray, wall_polygons):
         inter = target.intersection(polys[idx])
         if not inter.is_empty:
             total += inter.length
+
+    if error_percentage:
+        p = error_percentage / 100.0
+        total *= 1.0 + random.uniform(-p, p)
     return total
 
 def ray_cross_seg(ray, seg, tol=1e-9):

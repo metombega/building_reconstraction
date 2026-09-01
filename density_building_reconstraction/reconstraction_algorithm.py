@@ -8,7 +8,7 @@ from tools.k_visibility import ray_material_density, ray_cross_seg, find_k_visib
 from tools.segment_presentation import present_segments
 
 
-def create_axis_align_rays(width, height, wall_width):
+def create_axis_align_rays(width, height, wall_width, present=False):
     """Horizontal and vertical rays spaced 0.9*wall_width apart.
 
     Horizontal rays run along x from -1 to width+1, stacked in y from 0 to
@@ -30,6 +30,14 @@ def create_axis_align_rays(width, height, wall_width):
         vertical_rays.append([(x, -1), (x, height + 1)])
         x += dist_between_rays
 
+    if present:
+        present_segments(
+            [horizontal_rays, vertical_rays],
+            colors=['blue', 'green'],
+            polygon_lists=[building.wall_rectangle_rings()],
+            polygon_colors=['red'],
+            title="Density Building - Axis Aligned Rays",
+        )
     return horizontal_rays, vertical_rays
 
 
@@ -61,21 +69,21 @@ def find_grid_lines(coords, measurements, tol=1e-6):
     return grid_lines
 
 
-def find_grid(building, horizontal_rays, vertical_rays, present=False):
+def find_grid(building, horizontal_rays, vertical_rays, wall_width, error_rate, present=False):
     """Reconstruct the building's critical horizontal/vertical grid lines.
 
     Measures every ray's material density, then sweeps each direction
     looking for density changes between consecutive rays (see
     `find_grid_lines`) to locate the walls' centerlines.
     """
-    horizontal_measurements = [ray_material_density(ray, building.wall_rectangles) for ray in horizontal_rays]
-    vertical_measurements = [ray_material_density(ray, building.wall_rectangles) for ray in vertical_rays]
+    horizontal_measurements = [ray_material_density(ray, building.wall_rectangles, error_percentage=error_rate) for ray in horizontal_rays]
+    vertical_measurements = [ray_material_density(ray, building.wall_rectangles, error_percentage=error_rate) for ray in vertical_rays]
 
     horizontal_coords = [ray[0][1] for ray in horizontal_rays]
     vertical_coords = [ray[0][0] for ray in vertical_rays]
 
-    horizontal_grid = find_grid_lines(horizontal_coords, horizontal_measurements)
-    vertical_grid = find_grid_lines(vertical_coords, vertical_measurements)
+    horizontal_grid = find_grid_lines(horizontal_coords, horizontal_measurements, tol=0.5*wall_width)
+    vertical_grid = find_grid_lines(vertical_coords, vertical_measurements, tol=0.5*wall_width)
 
     if present:
         horizontal_segments = [[(0, y), (building.width, y)] for y in horizontal_grid]
@@ -120,7 +128,7 @@ def create_diagonal_rays(building, horizontal_grid, vertical_grid, present=False
     """
     xs, ys = grid_lines(building, horizontal_grid, vertical_grid)
 
-    tan_alpha = building.height + 0.5
+    tan_alpha = building.height + 1#0.5
     m = 1.0 / tan_alpha
     y_lo, y_hi = ys[0] - 1.0, ys[-1] + 1.0
 
@@ -230,7 +238,7 @@ def _ray_x_at(ray, y):
     return x1 + (y - y1) * (x2 - x1) / (y2 - y1)
 
 
-def ray_k_visibilities(building, diagonal_rays, xs, ys):
+def ray_k_visibilities(building, diagonal_rays, xs, ys, error_rate):
     """k-visibility ``(h, v)`` of every diagonal ray, in sweep order.
 
     ``h``/``v`` are how many horizontal / vertical grid lines the ray's
@@ -242,7 +250,7 @@ def ray_k_visibilities(building, diagonal_rays, xs, ys):
     for ray in diagonal_rays:
         (x1, y1), (x2, y2) = ray
         tan_alpha = abs((y2 - y1) / (x2 - x1))
-        density = ray_material_density(ray, building.wall_rectangles)
+        density = ray_material_density(ray, building.wall_rectangles, error_percentage=error_rate)
         k_visibilities.append(find_k_visibility(
             density, max_horizontal_lines, max_vertical_lines,
             tan_alpha, building.wall_width,
@@ -250,7 +258,7 @@ def ray_k_visibilities(building, diagonal_rays, xs, ys):
     return k_visibilities
 
 
-def find_segments(building, diagonal_rays, ver_possible_seg, hor_possible_seg, present=False):
+def find_segments(building, diagonal_rays, ver_possible_seg, hor_possible_seg, error_rate, present=False):
     """Reconstruct which possible segments carry a wall, from the ray sweep alone.
 
     Every diagonal ray has the same steep, left-leaning angle and
@@ -272,7 +280,7 @@ def find_segments(building, diagonal_rays, ver_possible_seg, hor_possible_seg, p
     xs = sorted({seg[0][0] for seg in ver_possible_seg})
     ys = sorted({seg[0][1] for seg in hor_possible_seg})
 
-    k_visibilities = ray_k_visibilities(building, diagonal_rays, xs, ys)
+    k_visibilities = ray_k_visibilities(building, diagonal_rays, xs, ys, error_rate)
 
     def crossroads_delta(gx, gy):
         """(dh, dv) read from the two consecutive rays straddling (gx, gy)."""
@@ -326,25 +334,16 @@ def find_segments(building, diagonal_rays, ver_possible_seg, hor_possible_seg, p
 if __name__ == '__main__':
     width, height = 5, 5
     wall_width = 0.1
+    min_wall_length = 1
+    error_rate = 2
 
-    building = DensityBuilding(width, height, wall_width=wall_width)
+    building = DensityBuilding(width, height, min_wall_length=1, wall_width=wall_width)
     building.create_random_building(10)
 
-    horizontal_rays, vertical_rays = create_axis_align_rays(width, height, wall_width)
+    horizontal_rays, vertical_rays = create_axis_align_rays(width, height, wall_width, present=True)
+    horizontal_grid, vertical_grid = find_grid(building, horizontal_rays, vertical_rays, wall_width, error_rate, present=True)
 
-    present_segments(
-        [horizontal_rays, vertical_rays],
-        colors=['blue', 'green'],
-        polygon_lists=[building.wall_rectangle_rings()],
-        polygon_colors=['red'],
-        title="Density Building - Axis Aligned Rays",
-    )
-
-    horizontal_grid, vertical_grid = find_grid(building, horizontal_rays, vertical_rays, present=True)
-    print(f"horizontal grid lines: {horizontal_grid}")
-    print(f"vertical grid lines: {vertical_grid}")
     ver_possible_seg, hor_possible_seg = find_possible_segments(building, horizontal_grid, vertical_grid)
-
     left_angle_rays = create_diagonal_rays(building, horizontal_grid, vertical_grid, present=True)
-    reconstructed = find_segments(building, left_angle_rays, ver_possible_seg, hor_possible_seg, present=True)
+    reconstructed = find_segments(building, left_angle_rays, ver_possible_seg, hor_possible_seg, error_rate, present=True)
     print(f"reconstructed segments: {reconstructed}")

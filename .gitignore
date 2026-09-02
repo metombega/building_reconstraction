@@ -44,7 +44,8 @@ profile_default/
 ipython_config.py
 
 # IDEs and editors
-.vscode/
+.vscode/*
+!.vscode/launch.json
 .idea/
 *.sublime-project
 *.sublime-workspace
@@ -71,3 +72,6 @@ pip-delete-this-directory.txt
 # Temporary files
 *~
 *.swp
+
+# test_reconstruction.py failure dump
+failed_cases.json

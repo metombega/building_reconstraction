@@ -1,0 +1,66 @@
+{
+  // Debug configs for density_building_reconstraction/test_reconstruction.py.
+  // Set breakpoints in reconstraction_algorithm.py, then pick one from the
+  // Run and Debug panel (Ctrl+Shift+D) and press F5.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "recon: report",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/density_building_reconstraction/test_reconstruction.py",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": false
+    },
+    {
+      "name": "recon: report (10 trials)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/density_building_reconstraction/test_reconstruction.py",
+      "args": ["10"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": false
+    },
+    {
+      "name": "recon: re-run failed cases",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/density_building_reconstraction/test_reconstruction.py",
+      "args": ["--failed"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": false
+    },
+    {
+      "name": "recon: re-run failed + pipeline windows",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/density_building_reconstraction/test_reconstruction.py",
+      "args": ["--failed", "--stages"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": false
+    },
+    {
+      "name": "recon: debug ONE failed case (edit index / seed)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/density_building_reconstraction/test_reconstruction.py",
+      "args": ["--failed", "--case", "0"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": false
+    },
+    {
+      "name": "recon: run current file",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${file}",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": false
+    }
+  ]
+}

@@ -128,7 +128,7 @@ def create_diagonal_rays(building, horizontal_grid, vertical_grid, present=False
     """
     xs, ys = grid_lines(building, horizontal_grid, vertical_grid)
 
-    tan_alpha = building.height + 1#0.5
+    tan_alpha = building.height + 0.5
     m = 1.0 / tan_alpha
     y_lo, y_hi = ys[0] - 1.0, ys[-1] + 1.0
 
@@ -332,7 +332,7 @@ def find_segments(building, diagonal_rays, ver_possible_seg, hor_possible_seg, e
     return reconstructed
 
 if __name__ == '__main__':
-    width, height = 5, 5
+    width, height = 8, 8
     wall_width = 0.1
     min_wall_length = 1
     error_rate = 2

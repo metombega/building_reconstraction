@@ -8,25 +8,33 @@ from tools.k_visibility import ray_material_density, ray_cross_seg, find_k_visib
 from tools.segment_presentation import present_segments
 
 
-def create_axis_align_rays(width, height, wall_width, present=False):
-    """Horizontal and vertical rays spaced 0.9*wall_width apart.
+def create_axis_align_rays(width, height, wall_width, dist_between_rays=None, present=False):
+    """Horizontal and vertical rays a fraction of a wall width apart.
 
     Horizontal rays run along x from -1 to width+1, stacked in y from 0 to
     height. Vertical rays run along y from -1 to height+1, stacked in x from
-    0 to width. The spacing is tight enough (< wall_width) that no wall can
-    slip between two consecutive rays undetected.
+    0 to width. `dist_between_rays` is the sweep step (default
+    ``wall_width / 4``); it must stay below `wall_width` so every wall is
+    straddled by at least one - and usually two or more - consecutive rays,
+    which `find_grid_lines` then collapses back to a single centreline.
+
+    The sweep starts a full wall_width outside the building on each side so
+    the outer frame walls get a clear empty ray beyond them and read as a
+    raised run rather than a lone edge.
     """
-    dist_between_rays = wall_width
+    if dist_between_rays is None:
+        dist_between_rays = wall_width / 4
+    margin = wall_width
 
     horizontal_rays = []
-    y = -dist_between_rays
-    while y <= height + dist_between_rays:
+    y = -margin
+    while y <= height + margin:
         horizontal_rays.append([(-1, y), (width + 1, y)])
         y += dist_between_rays
 
     vertical_rays = []
-    x = -dist_between_rays
-    while x <= width + dist_between_rays:
+    x = -margin
+    while x <= width + margin:
         vertical_rays.append([(x, -1), (x, height + 1)])
         x += dist_between_rays
 
@@ -41,30 +49,35 @@ def create_axis_align_rays(width, height, wall_width, present=False):
     return horizontal_rays, vertical_rays
 
 
-def find_grid_lines(coords, measurements, tol=1e-6):
+def find_grid_lines(coords, measurements, tol=1e-6, min_line_gap=0.0):
     """Collapse a sweep of ray measurements into grid-line positions.
 
     `coords` is the fixed coordinate of each ray (y for a horizontal ray, x
     for a vertical one), `measurements` its material density, both in sweep
     order. A density change between two consecutive rays means a wall
-    boundary lies between them, so a line is placed at their midpoint. When
-    three consecutive rays are all pairwise different (a spike: a wall thin
-    enough that a single ray lands inside it), the two boundaries either
-    side of it collapse into one line at that middle ray instead.
+    boundary lies between them; the boundary is placed at their midpoint.
+
+    With the rays spaced ``wall_width / 2`` apart a single wall is crossed by
+    one or two rays, so it shows up as a *pair* of nearby transitions (a
+    rising then a falling edge, e.g. densities ``0, 5, 5, 0``) - and any
+    perpendicular wall ending at that same coordinate adds a small extra
+    step right next to them. All transitions lying within `min_line_gap` of
+    each other therefore belong to one wall and collapse to a single line at
+    the midpoint of the cluster; genuine grid lines sit at least
+    ``min_wall_length`` apart, so nothing real is merged. ``0, 5, 0``
+    (a lone straddling ray) collapses to that ray; a plain step between two
+    density levels is a cluster of one and stays put.
     """
-    transitions = [i for i in range(len(measurements) - 1)
-                   if abs(measurements[i] - measurements[i + 1]) > tol]
+    mids = [(coords[i] + coords[i + 1]) / 2
+            for i in range(len(measurements) - 1)
+            if abs(measurements[i] - measurements[i + 1]) > tol]
 
     grid_lines = []
-    i = 0
-    while i < len(transitions):
-        t = transitions[i]
-        if i + 1 < len(transitions) and transitions[i + 1] == t + 1:
-            grid_lines.append(coords[t + 1])
-            i += 2
-        else:
-            grid_lines.append((coords[t] + coords[t + 1]) / 2)
-            i += 1
+    start = 0
+    for k in range(1, len(mids) + 1):
+        if k == len(mids) or mids[k] - mids[k - 1] > min_line_gap:
+            grid_lines.append((mids[start] + mids[k - 1]) / 2)
+            start = k
 
     return grid_lines
 
@@ -82,8 +95,11 @@ def find_grid(building, horizontal_rays, vertical_rays, wall_width, error_rate, 
     horizontal_coords = [ray[0][1] for ray in horizontal_rays]
     vertical_coords = [ray[0][0] for ray in vertical_rays]
 
-    horizontal_grid = find_grid_lines(horizontal_coords, horizontal_measurements, tol=0.5*wall_width)
-    vertical_grid = find_grid_lines(vertical_coords, vertical_measurements, tol=0.5*wall_width)
+    min_line_gap = 0.5 * building.min_wall_length
+    horizontal_grid = find_grid_lines(horizontal_coords, horizontal_measurements,
+                                      tol=0.5*wall_width, min_line_gap=min_line_gap)
+    vertical_grid = find_grid_lines(vertical_coords, vertical_measurements,
+                                    tol=0.5*wall_width, min_line_gap=min_line_gap)
 
     if present:
         horizontal_segments = [[(0, y), (building.width, y)] for y in horizontal_grid]
@@ -98,13 +114,18 @@ def find_grid(building, horizontal_rays, vertical_rays, wall_width, error_rate, 
 
     return horizontal_grid, vertical_grid
 
-def grid_lines(building, horizontal_grid, vertical_grid, tol=1e-6):
+def grid_lines(building, horizontal_grid, vertical_grid, tol=None):
     """Reconstructed grid lines merged with the outer frame, sorted.
 
     Returns ``(xs, ys)`` - the x of every vertical line and the y of every
     horizontal line, each list starting at 0 and ending at the building
-    width / height.
+    width / height. A reconstructed frame line lands a ray-spacing or so off
+    the exact 0 / width, so the merge tolerance is half a wall width (still
+    far below the ``min_wall_length`` gap between genuine lines).
     """
+    if tol is None:
+        tol = 0.5 * building.wall_width
+
     def merged(values, hi):
         out = []
         for v in sorted([0.0, hi] + list(values)):
@@ -153,7 +174,7 @@ def create_diagonal_rays(building, horizontal_grid, vertical_grid, present=False
         )
     return left_angle_rays
 
-def find_possible_segments(building, horizontal_grid, vertical_grid, tol=1e-6, present=False):
+def find_possible_segments(building, horizontal_grid, vertical_grid, tol=None, present=False):
     """Enumerate every unit grid segment implied by the reconstructed lines.
 
     The vertical grid lines (x values in `vertical_grid`) and horizontal
@@ -171,6 +192,9 @@ def find_possible_segments(building, horizontal_grid, vertical_grid, tol=1e-6, p
      ((1, 0), (1, 1)), ((1, 1), (1, 2)),
      ((2, 0), (2, 1)), ((2, 1), (2, 2))].
     """
+    if tol is None:
+        tol = 0.5 * building.wall_width
+
     def merged(values, lo, hi):
         deduped = []
         for v in sorted([lo, hi] + list(values)):
@@ -336,11 +360,12 @@ if __name__ == '__main__':
     wall_width = 0.1
     min_wall_length = 1
     error_rate = 2
+    dist_between_rays = wall_width / 4
 
     building = DensityBuilding(width, height, min_wall_length=1, wall_width=wall_width)
     building.create_random_building(10)
 
-    horizontal_rays, vertical_rays = create_axis_align_rays(width, height, wall_width, present=True)
+    horizontal_rays, vertical_rays = create_axis_align_rays(width, height, wall_width, dist_between_rays, present=True)
     horizontal_grid, vertical_grid = find_grid(building, horizontal_rays, vertical_rays, wall_width, error_rate, present=True)
 
     ver_possible_seg, hor_possible_seg = find_possible_segments(building, horizontal_grid, vertical_grid)

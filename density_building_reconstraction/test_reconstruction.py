@@ -44,19 +44,20 @@ from density_building_reconstraction.reconstraction_algorithm import (
 )
 from tools.segment_presentation import present_segments
 
-WIDTH = 5
-HEIGHT = 5
+WIDTH = 8
+HEIGHT = 8
 WALL_WIDTH = 0.1
+DIST_BETWEEN_RAYS = WALL_WIDTH / 4      # axis-ray sweep step (must stay < WALL_WIDTH)
 MIN_WALL_LENGTH = 1
 NUM_SEGMENTS = 10
-ERROR_RATES = (0, 1)          # percent noise added to every density
+ERROR_RATES = (0, 1, 2, 5, 7)          # percent noise added to every density
 DEFAULT_TRIALS = 30
-SHOW_FAILURES = True                    # on a miss, pop a true-vs-reconstructed window
+SHOW_FAILURES = False                    # on a miss, pop a true-vs-reconstructed window
 MAX_FAILURE_WINDOWS = 5                 # ... but stop after this many (they block on close)
 FAILED_CASES_PATH = os.path.join(os.path.dirname(__file__), "failed_cases.json")
 
 # --- what a no-argument launch does (VS Code "Run / Debug File", or plain F5) ---
-MODE = "failed"          # "report": full stats run;  "failed": re-run failed_cases.json
+MODE = "report"          # "report": full stats run;  "failed": re-run failed_cases.json
 REPLAY_STAGES = False     # "failed" mode: pop a window at each pipeline step
 ONLY_CASE = None          # "failed" mode: isolate one case - an int index, or "seed=<n>"
 
@@ -67,7 +68,8 @@ ONLY_CASE = None          # "failed" mode: isolate one case - an int index, or "
 def reconstruct(building, error_rate, present=False):
     """Full pipeline. Returns the list of reconstructed wall segments."""
     horizontal_rays, vertical_rays = create_axis_align_rays(
-        building.width, building.height, building.wall_width, present=present)
+        building.width, building.height, building.wall_width,
+        DIST_BETWEEN_RAYS, present=present)
     horizontal_grid, vertical_grid = find_grid(
         building, horizontal_rays, vertical_rays, building.wall_width, error_rate,
         present=present)

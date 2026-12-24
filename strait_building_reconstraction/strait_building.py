@@ -8,7 +8,7 @@ from tools.geometric import point_to_line_dist, lines_are_overlap
 from tools.segment_presentation import present_segments
 
 class StraitBuilding():
-    def __init__(self, width, height, min_wall_length=1, segments: list = None):
+    def __init__(self, width, height, min_wall_length=1, segments: list = None, axis_gap_tol=0):
         self.width = width
         self.height = height
         self.min_wall_length = min_wall_length
@@ -17,6 +17,13 @@ class StraitBuilding():
         self.horizontal_segments = []
         self.vertical_segments = []
         self.frame_segments = []
+        # If > 0, seg_legal_check rejects a new segment whose endpoint lands
+        # within this distance (on the x axis) of another segment's endpoint
+        # without actually touching it. Subclasses that thicken segments into
+        # walls (e.g. DensityBuilding) enable this with their wall width, since
+        # such a near-miss would otherwise leave a sliver gap/overlap once
+        # thickened instead of a clean joint.
+        self.axis_gap_tol = axis_gap_tol
 
     def create_random_building(self, num_of_segments):
             
@@ -99,16 +106,48 @@ class StraitBuilding():
         for seg in self.segments:
             if ((point_to_line_dist(seg[0], new_segment) < self.min_wall_length
                 and point_to_line_dist(seg[0], new_segment) != 0)
-                or (point_to_line_dist(seg[1], new_segment) < self.min_wall_length 
+                or (point_to_line_dist(seg[1], new_segment) < self.min_wall_length
                 and point_to_line_dist(seg[1], new_segment) != 0)
-                or (point_to_line_dist(new_segment[0], seg) < self.min_wall_length 
+                or (point_to_line_dist(new_segment[0], seg) < self.min_wall_length
                 and point_to_line_dist(new_segment[0], seg) != 0)
                 or (point_to_line_dist(new_segment[1], seg) < self.min_wall_length
                 and point_to_line_dist(new_segment[1], seg) != 0)
                 or lines_are_overlap(seg, new_segment)):
                     return False
+        if self.axis_gap_tol and self.has_axis_gap_violation(new_segment):
+            return False
         return True
-    
+
+    def has_axis_gap_violation(self, new_segment):
+        # Reject a new segment that lands within axis_gap_tol of another
+        # segment on the x axis or the y axis.
+        new_xs = [new_segment[0][0],new_segment[1][0]]
+        new_ys = [new_segment[0][1],new_segment[1][1]]
+        for seg in self.segments:
+            xs = [seg[0][0], seg[1][0]]
+            ys = [seg[0][1], seg[1][1]]
+            for x in xs:
+                for new_x in new_xs:
+                    diff = abs(new_x - x)
+                    if diff < self.axis_gap_tol and diff > 0:
+                        return True 
+            for y in ys:
+                for new_y in new_ys:
+                    diff = abs(new_y - y)
+                    if diff < self.axis_gap_tol and diff > 0:
+                        return True
+        return False
+
+    @staticmethod
+    def _segments_touch(seg_a, seg_b):
+        for point in seg_a:
+            if point in seg_b or point_to_line_dist(point, seg_b) < 1e-9:
+                return True
+        for point in seg_b:
+            if point_to_line_dist(point, seg_a) < 1e-9:
+                return True
+        return False
+
 
 if __name__ == '__main__':
     building = StraitBuilding(8,10)
